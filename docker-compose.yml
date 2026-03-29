@@ -1,0 +1,77 @@
+version: "3.9"
+
+services:
+
+  # ── API ──────────────────────────────────────
+  api:
+    build:
+      context: .
+      target: production
+    container_name: credit-risk-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:-devpassword}@db:5432/credit_risk
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - DEBUG=${DEBUG:-true}
+      - ALLOWED_API_KEYS=${ALLOWED_API_KEYS:-dev-key-1,dev-key-2}
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-in-prod}
+      - MODEL_PATH=ml/artifacts/model_v1.pkl
+    volumes:
+      - ./ml/artifacts:/app/ml/artifacts    # Persistir el modelo entrenado
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - credit-risk-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ── PostgreSQL ───────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: credit-risk-db
+    environment:
+      POSTGRES_DB:       credit_risk
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    networks:
+      - credit-risk-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d credit_risk"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── PgAdmin (solo desarrollo) ────────────────
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: credit-risk-pgadmin
+    profiles: ["dev"]           # Solo con: docker compose --profile dev up
+    environment:
+      PGADMIN_DEFAULT_EMAIL:    admin@creditrisk.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - db
+    networks:
+      - credit-risk-net
+
+
+volumes:
+  postgres_data:
+
+networks:
+  credit-risk-net:
+    driver: bridge
